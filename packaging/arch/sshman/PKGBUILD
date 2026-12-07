@@ -1,0 +1,62 @@
+# Maintainer: SpikeTheDragon40k
+#
+# Builds a tagged release from source. The release workflow regenerates this
+# file (pkgver, _tag, _commit) and .SRCINFO for each new version; see
+# packaging/arch/README.md.
+pkgname=sshman
+pkgver=1.4.0
+_tag=v1.4.0
+_commit=37721fd49f428ee72139d61df81e81d2c92a3a3d
+pkgrel=1
+pkgdesc='SSH key and connection manager with an encrypted vault'
+arch=('x86_64' 'aarch64')
+url='https://github.com/sshman-org/sshman'
+license=('GPL-3.0-only')
+depends=('glibc' 'openssh')
+makedepends=('git' 'go>=2:1.26')
+optdepends=('wl-clipboard: "sshman copy" on Wayland'
+            'xclip: "sshman copy" on X11')
+# The commit pins the exact source; prepare() checks that it carries the tag.
+source=("$pkgname::git+$url.git#commit=$_commit")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname"
+  [[ "$(git describe --tags --exact-match)" == "$_tag" ]] || { echo "commit is not tagged $_tag" >&2; return 1; }
+  GOTOOLCHAIN=local GOFLAGS=-modcacherw go mod download
+}
+
+build() {
+  cd "$pkgname"
+  export GOTOOLCHAIN=local   # never download a Go toolchain during makepkg
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'
+  go build -ldflags "-linkmode=external -X main.version=$_tag" -o sshman .
+
+  ./sshman completion bash > completion.bash
+  ./sshman completion zsh > completion.zsh
+  # fish completion and the man page exist from the release after v1.4.0.
+  ./sshman completion fish > completion.fish 2>/dev/null || true
+  ./sshman man > sshman.1 2>/dev/null || true
+}
+
+check() {
+  cd "$pkgname"
+  GOTOOLCHAIN=local GOFLAGS='-mod=readonly -modcacherw' go test ./...
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 sshman -t "$pkgdir/usr/bin/"
+  install -Dm644 completion.bash "$pkgdir/usr/share/bash-completion/completions/sshman"
+  if grep -q '^#compdef' completion.zsh; then
+    install -Dm644 completion.zsh "$pkgdir/usr/share/zsh/site-functions/_sshman"
+  fi
+  if grep -q '^complete -c sshman' completion.fish; then
+    install -Dm644 completion.fish "$pkgdir/usr/share/fish/vendor_completions.d/sshman.fish"
+  fi
+  if grep -q '^\.TH' sshman.1; then
+    install -Dm644 sshman.1 "$pkgdir/usr/share/man/man1/sshman.1"
+  fi
+  install -Dm644 README.md SECURITY.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}

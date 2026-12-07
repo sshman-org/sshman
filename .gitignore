@@ -1,5 +1,5 @@
-sshman
-sshman.exe
+/sshman
+/sshman.exe
 vault.vssh
 *.vssh
 *.tmp
